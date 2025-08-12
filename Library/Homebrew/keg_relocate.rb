@@ -86,7 +86,18 @@ class Keg
 
   def prepare_relocation_to_placeholders
     relocation = Relocation.new
-    relocation.add_replacement_pair(:prefix, HOMEBREW_PREFIX.to_s, PREFIX_PLACEHOLDER, path: true)
+
+    # Use selective HOMEBREW_PREFIX replacement when HOMEBREW_PREFIX=/usr/local
+    # This avoids overzealous replacement of system paths when a script refers to e.g. /usr/local/bin
+    if HOMEBREW_PREFIX.to_s == "/usr/local" && !formula_disables_selective_replacement?
+      relocation.add_replacement_pair(:prefix, "/usr/local/opt", "#{PREFIX_PLACEHOLDER}/opt", path: true)
+      relocation.add_replacement_pair(:caskroom, "/usr/local/Caskroom", "#{PREFIX_PLACEHOLDER}/Caskroom", path: true)
+      relocation.add_replacement_pair(:var_homebrew, "/usr/local/var/homebrew",
+                                      "#{PREFIX_PLACEHOLDER}/var/homebrew", path: true)
+    else
+      relocation.add_replacement_pair(:prefix, HOMEBREW_PREFIX.to_s, PREFIX_PLACEHOLDER, path: true)
+    end
+
     relocation.add_replacement_pair(:cellar, HOMEBREW_CELLAR.to_s, CELLAR_PLACEHOLDER, path: true)
     # when HOMEBREW_PREFIX == HOMEBREW_REPOSITORY we should use HOMEBREW_PREFIX for all relocations to avoid
     # being unable to differentiate between them.
@@ -360,6 +371,38 @@ class Keg
 
   def self.file_linked_libraries(_file, _string)
     []
+  end
+
+  private
+
+  sig { returns(T::Boolean) }
+  def formula_disables_selective_replacement?
+    return false unless respond_to?(:name)
+
+    formula_name = name
+    formula = begin
+      Formula[formula_name]
+    rescue FormulaUnavailableError
+      nil
+    end
+
+    tap_path = formula&.tap&.path
+    return false unless tap_path
+
+    config_path = tap_path/"selective_replacement_disabled.json"
+    return false unless config_path.exist?
+
+    @selective_replacement_config ||= begin
+      require "json"
+      JSON.parse(config_path.read)
+    rescue JSON::ParserError
+      {}
+    end
+
+    disabled_formulas = @selective_replacement_config["disabled_formulas"]
+    return false if disabled_formulas.blank?
+
+    disabled_formulas.include?(formula_name)
   end
 end
 
