@@ -1041,7 +1041,9 @@ module Homebrew
       end
 
       def check_cask_quarantine_support
-        case Cask::Quarantine.check_quarantine_support
+        status, check_output = Cask::Quarantine.check_quarantine_support
+
+        case status
         when :quarantine_available
           nil
         when :xattr_broken
@@ -1050,8 +1052,39 @@ module Homebrew
           "No Cask quarantine support available: there's no available version of `swift` on this system."
         when :linux
           "No Cask quarantine support available: not available on Linux."
+        when :swift_broken_clt
+          <<~EOS
+            No Cask quarantine support available: Swift is not working due to missing Command Line Tools.
+            #{MacOS::CLT.installation_then_reinstall_instructions}
+          EOS
+        when :swift_compilation_failed
+          <<~EOS
+            No Cask quarantine support available: Swift compilation failed.
+            This is usually due to a broken or incompatible Command Line Tools installation.
+            #{MacOS::CLT.installation_then_reinstall_instructions}
+          EOS
+        when :swift_runtime_error
+          <<~EOS
+            No Cask quarantine support available: Swift runtime error.
+            Your Command Line Tools installation may be broken or incomplete.
+            #{MacOS::CLT.installation_then_reinstall_instructions}
+          EOS
+        when :swift_not_executable
+          <<~EOS
+            No Cask quarantine support available: Swift is not executable.
+            Your Command Line Tools installation may be incomplete.
+            #{MacOS::CLT.installation_then_reinstall_instructions}
+          EOS
+        when :swift_unexpected_error
+          <<~EOS
+            No Cask quarantine support available: Swift returned an unexpected error:
+            #{check_output}
+          EOS
         else
-          "No Cask quarantine support available: unknown reason."
+          <<~EOS
+            No Cask quarantine support available: unknown reason: #{status.inspect}:
+            #{check_output}
+          EOS
         end
       end
 
